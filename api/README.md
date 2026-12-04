@@ -17,7 +17,7 @@ Backend API for the Ask AI widget on the Multipaz developer website. Provides ch
 | `ELEVENLABS_MODEL_ID` | No | ElevenLabs model (default: `eleven_turbo_v2_5`) |
 | `FEEDBACK_WEBHOOK_URL` | No | Google Apps Script web app URL for feedback collection |
 | `ALLOWED_ORIGINS` | No | Comma-separated allowed CORS origins (default: `http://localhost:3000,http://localhost:3001,http://localhost:3010`) |
-| `RATE_LIMIT_PER_MIN` | No | Max requests per IP per minute (default: `10`) |
+| `RATE_LIMIT_PER_MIN` | No | Max requests per IP per minute, per endpoint (default: `10`) |
 | `DAILY_REQUEST_LIMIT` | No | Global daily cap on Gemini calls; invalid requests don't count (default: `300`) |
 | `KV_REST_API_URL` / `KV_REST_API_TOKEN` | No | Upstash Redis REST credentials (set automatically by Vercel's Upstash integration; `UPSTASH_REDIS_REST_URL`/`_TOKEN` also work). When set, the per-IP and daily limits are shared across all instances and the daily window is the UTC day; otherwise they're in-memory per instance. |
 | `PORT` | No | Server port (default: `3010`) |
@@ -50,7 +50,7 @@ Streaming chat powered by Gemini. Accepts `{ messages: [{ role, content }] }` an
 Rather than sending all of `docs-context.txt` (~100k tokens) with every question, `docs-retrieval.js` splits it into sections at startup and sends Gemini only the ~8 sections that best match the last two user messages (BM25 keyword search, ~3–6k tokens), plus a pinned overview. This keeps requests within the Gemini free tier's per-minute token limit and cuts paid cost by ~20x.
 
 ### `POST /api/tts`
-Text-to-speech via ElevenLabs. Accepts `{ text: string }` and returns `audio/mpeg` stream.
+Text-to-speech via ElevenLabs. Accepts `{ text: string }` and returns `audio/mpeg` stream. Rate limiting is per IP and shares the chat limiter's storage (Upstash Redis when configured, otherwise memory), with its own counter so TTS requests don't consume the chat quota.
 
 ### `POST /api/feedback`
 Feedback proxy — forwards thumbs-up/down ratings to a Google Sheets webhook. Accepts `{ rating: "up"|"down", question: string, answer: string }`.

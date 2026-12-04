@@ -35,11 +35,21 @@ const rateLimitMap = new Map();
 let dailyCount = 0;
 let dailyResetTime = Date.now() + 86_400_000;
 
-function rateLimitMemory(ip) {
+let memoryCalls = 0;
+
+function rateLimitMemory(ip, namespace) {
   const now = Date.now();
-  const entry = rateLimitMap.get(ip);
+  // Keep IPs around for at most the 60s window: periodically drop entries
+  // whose window has expired so they don't linger in memory.
+  if (++memoryCalls % 100 === 0) {
+    for (const [key, entry] of rateLimitMap) {
+      if (now - entry.windowStart > 60_000) rateLimitMap.delete(key);
+    }
+  }
+  const key = namespace ? `${namespace}:${ip}` : ip;
+  const entry = rateLimitMap.get(key);
   if (!entry || now - entry.windowStart > 60_000) {
-    rateLimitMap.set(ip, { windowStart: now, count: 1 });
+    rateLimitMap.set(key, { windowStart: now, count: 1 });
     return null;
   }
   if (entry.count >= RATE_LIMIT_MAX) return RATE_LIMITED;
@@ -64,9 +74,10 @@ async function increment(key, ttlSeconds) {
   return count;
 }
 
-async function rateLimitRedis(ip) {
+async function rateLimitRedis(ip, namespace) {
   const minute = new Date().toISOString().slice(0, 16);
-  const count = await increment(`askai:ip:${ip}:${minute}`, 60);
+  const prefix = namespace ? `askai:${namespace}:ip` : 'askai:ip';
+  const count = await increment(`${prefix}:${ip}:${minute}`, 60);
   return count > RATE_LIMIT_MAX ? RATE_LIMITED : null;
 }
 
@@ -94,10 +105,15 @@ function clientIp(req) {
 }
 
 // Per-IP rate limit; call on every request. Returns null if the request may
-// proceed, else { status, error }.
-function checkRateLimit(req) {
+// proceed, else { status, error }. An optional namespace gives an endpoint its
+// own counter (e.g. 'tts' does not consume the chat quota) while sharing the
+// same storage and 60s expiry.
+function checkRateLimit(req, namespace) {
   const ip = clientIp(req);
-  return withFallback(() => rateLimitRedis(ip), () => rateLimitMemory(ip));
+  return withFallback(
+    () => rateLimitRedis(ip, namespace),
+    () => rateLimitMemory(ip, namespace)
+  );
 }
 
 // Global daily cap on Gemini calls; call only once a request is valid and about

@@ -50,7 +50,10 @@ const server = http.createServer(async (req, res) => {
     return res.end(JSON.stringify({ error: 'Not found' }));
   }
 
-  const rateLimited = await checkRateLimit(req);
+  // Give each endpoint its own per-IP counter; TTS does not consume the chat
+  // quota. In production (api/*.js functions) the same namespaces are used.
+  const namespace = req.url === '/api/tts' ? 'tts' : undefined;
+  const rateLimited = await checkRateLimit(req, namespace);
   if (rateLimited) {
     res.writeHead(rateLimited.status, { 'Content-Type': 'application/json', ...cors });
     return res.end(JSON.stringify({ error: rateLimited.error }));

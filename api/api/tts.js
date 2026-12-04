@@ -1,19 +1,7 @@
-// Per-IP rate limiting (in-memory, resets on cold start)
-const rateLimitMap = new Map();
-const RATE_LIMIT_WINDOW = 60_000;
-const RATE_LIMIT_MAX = Number(process.env.RATE_LIMIT_PER_MIN) || 10;
-
-function checkRateLimit(ip) {
-  const now = Date.now();
-  const entry = rateLimitMap.get(ip);
-  if (!entry || now - entry.windowStart > RATE_LIMIT_WINDOW) {
-    rateLimitMap.set(ip, { windowStart: now, count: 1 });
-    return true;
-  }
-  if (entry.count >= RATE_LIMIT_MAX) return false;
-  entry.count++;
-  return true;
-}
+// Per-IP rate limiting, shared with the chat endpoint: uses Upstash Redis when
+// configured (per-IP keys expire after 60s), otherwise in-memory counters that
+// are pruned after the same window.
+const { checkRateLimit } = require('../limits');
 
 const VOICE_ID = process.env.ELEVENLABS_VOICE_ID || 'JBFqnCBsd6RMkjVDRZzb';
 const MODEL_ID = process.env.ELEVENLABS_MODEL_ID || 'eleven_turbo_v2_5';
@@ -41,9 +29,9 @@ module.exports = async (req, res) => {
     return;
   }
 
-  const ip = req.headers['x-forwarded-for'] || req.socket.remoteAddress || 'unknown';
-  if (!checkRateLimit(ip)) {
-    res.status(429).json({ error: 'TTS rate limit exceeded. Please wait a moment.' });
+  const limited = await checkRateLimit(req, 'tts');
+  if (limited) {
+    res.status(limited.status).json({ error: 'TTS rate limit exceeded. Please wait a moment.' });
     return;
   }
 
