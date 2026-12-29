@@ -156,6 +156,16 @@ jobs:
           echo "Build date: $(date +'%Y-%m-%d %H:%M:%S')" > src/build-info.json
           npm run build
 
+      - name: Generate per-page Markdown twins for agents
+        # Markdown twins of every content page, served by GitHub Pages at
+        # their natural URLs (/docs/getting-started.md next to
+        # /docs/getting-started). Also injects <link rel="alternate"
+        # type="text/markdown"> into the built HTML and appends the per-page
+        # Markdown links to build/llms.txt (issue #120, option A).
+        run: |
+          cd docusaurus-repo
+          npm run build:markdown
+
       - name: Generate llms-full.txt for AI agents
         # Reuses the Ask AI docs-context generator: the output is a full-text
         # dump of all site docs (with rendered site URLs) plus markdown files
